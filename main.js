@@ -6,7 +6,7 @@ import { AudioEngine } from './engine/audio.js';
 import { Recorder, pickMime, download, savePng, describeMime } from './engine/recorder.js';
 import { setupTabs } from './engine/tabs.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -79,7 +79,7 @@ const DEFAULTS = {
   attack: 0.04, decay: 0.5, sustain: 0.75, release: 0.7, glide: 0.05, vibRate: 5.2, vibDepth: 14, vibDelay: 0.35,
   root: 9, oct: 3, scale: 'minor', snap: true, span: 19, hold: false, velocity: 0.85,
   drive: 0.1, reverb: 0.32, room: 3.2, volume: 0.8,
-  palette: 'ember', gamma: 3.2, bright: 1.05, vib: 0.85, glow: 0.22, quality: 1, showTri: true, showOrbits: true, orbitGlow: 1,
+  palette: 'ember', irisLut: '', irisName: '', gamma: 3.2, bright: 1.05, vib: 0.85, glow: 0.22, quality: 1, showTri: true, showOrbits: true, orbitGlow: 1,
   de: 0.35, high: 1, relief: 0, sym: 'none',
   recFormat: 'webm', vidSize: 'view', vidFps: 60, vidRate: 16, vidDur: 0, vidOrbits: true,
   mode: 'play', cam: null, audioQ: 0,
@@ -128,6 +128,7 @@ function loadState(obj) {
   if (!PRESETS[S.morphTo]) S.morphTo = 'golden';
   if (!VID_SIZES[S.vidSize]) S.vidSize = 'view';
   if (!SYMS[S.sym]) S.sym = 'none';
+  if (S.palette === 'iris' && !S.irisLut) S.palette = 'ember';
   S.sel = clamp(S.sel | 0, 0, S.xf.length - 1);
 }
 const snapshot = () => ({ app: 'phlox', version: VERSION, state: S });
@@ -146,7 +147,19 @@ const rctx = recCanvas.getContext('2d');
 const recorder = new Recorder(audio);
 let exporting = false;   // canvases + renderer at full export resolution (recording or rendering a still)
 const worker = new Worker(new URL(`./engine/render-worker.js?v=${VERSION}`, import.meta.url), { type: 'module' });
-let lut = paletteLut(S.palette);
+// palette LUT: a built-in, or a gradient picked from the shared Iris library (stored in S as base64 RGB×256)
+function currentLut() {
+  if (S.palette === 'iris' && S.irisLut) {
+    try { const s = atob(S.irisLut); if (s.length === 768) return Uint8Array.from(s, ch => ch.charCodeAt(0)); } catch (e) { /* fall through */ }
+  }
+  return paletteLut(S.palette === 'iris' ? 'ember' : S.palette);
+}
+function syncIrisOption() {
+  let o = $('palette').querySelector('option[value=iris]');
+  if (!o) { o = document.createElement('option'); o.value = 'iris'; $('palette').append(o); }
+  o.hidden = !S.irisLut; o.textContent = 'Iris · ' + (S.irisName || 'gradient');
+}
+let lut = currentLut();
 let tabs = null;
 let cam = S.cam || { cx: 0, cy: 0, scale: 1.2 };
 let frameInfo = { W: 0, H: 0, total: 0 };
@@ -443,6 +456,7 @@ function syncUI() {
     if (el.id in S) { el.value = S[el.id]; setOut(el); }
   }
   applyEngineUI();
+  syncIrisOption();
   for (const id of ['morphTo', 'address', 'root', 'oct', 'scale', 'palette', 'quality', 'recFormat', 'vidSize', 'vidFps', 'vidRate', 'vidDur', 'sym']) $(id).value = String(S[id]);
   $('vidOrbits').checked = !!S.vidOrbits;
   $('audioQ').value = String(audioOS());
@@ -459,7 +473,7 @@ function onChange(id) {
   else if (id === 'reverb' || id === 'volume') audio.setMix(S.reverb, S.volume);
   else if (id === 'room') { clearTimeout(onChange.rt); onChange.rt = setTimeout(() => audio.setRoom(S.room), 120); }
   else if (id === 'root' || id === 'oct' || id === 'scale') buildPads();
-  else if (id === 'palette') { lut = paletteLut(S.palette); worker.postMessage({ type: 'palette', lut }); buildChips(); drawPresetThumbs(); }
+  else if (id === 'palette') { lut = currentLut(); worker.postMessage({ type: 'palette', lut }); buildChips(); drawPresetThumbs(); }
   else if (id === 'quality') resize(true);
   else if (id === 'vidSize') { if (recorder.recording && recorder.active.kind !== 'wav') recStop(); resize(true); fitNext = true; worker.postMessage({ type: 'fit' }); }
   else if (id === 'sym') { sendSym(); fitNext = true; worker.postMessage({ type: 'fit' }); }
@@ -472,6 +486,28 @@ for (const el of document.querySelectorAll('#panel input[type=range]')) {
 }
 for (const id of ['address', 'root', 'oct', 'quality', 'audioQ']) $(id).addEventListener('change', () => { S[id] = +$(id).value; onChange(id); });
 for (const id of ['morphTo', 'scale', 'palette', 'recFormat', 'vidSize', 'sym']) $(id).addEventListener('change', () => { S[id] = $(id).value; onChange(id); });
+// Iris: pick or roll a gradient from the shared snicker02 library; it is kept in the saved state
+{
+  const SG = window.SnickerGradients;
+  if (SG && SG.buttons) {
+    const row = document.createElement('div');
+    row.className = 'iris-row';
+    const [pick, rand] = SG.buttons({
+      title: 'Palette for the flame',
+      onPick: (rec, how) => {
+        const rgb = SG.rgb(rec), bytes = new Uint8Array(768);
+        rgb.forEach((c, i) => bytes.set(c, i * 3));
+        S.irisLut = btoa(String.fromCharCode(...bytes)); S.irisName = rec.name; S.palette = 'iris';
+        syncIrisOption(); $('palette').value = 'iris';
+        onChange('palette');
+        flash(`${how === 'random' ? '🎲 ' : ''}${rec.name}${rec.collection ? ' — ' + rec.collection + ' · ' + rec.author : ''}`);
+      },
+      onError: e => flash(e.message),
+    });
+    row.append(pick, rand);
+    $('palette').closest('label').after(row);
+  }
+}
 for (const id of ['vidFps', 'vidRate', 'vidDur']) $(id).addEventListener('change', () => { S[id] = +$(id).value; onChange(id); });
 $('vidOrbits').addEventListener('change', (e) => { S.vidOrbits = e.target.checked; save(); });
 $('snap').addEventListener('change', (e) => { S.snap = e.target.checked; save(); });
@@ -702,7 +738,7 @@ function disarmReset() { clearTimeout(resetArmT); for (const b of [$('resetTop')
 $('resetTop').addEventListener('click', () => resetClick($('resetTop')));
 $('resetAll').addEventListener('click', () => resetClick($('resetAll')));
 function afterLoad() {
-  allOff(); lut = paletteLut(S.palette); worker.postMessage({ type: 'palette', lut });
+  allOff(); lut = currentLut(); worker.postMessage({ type: 'palette', lut });
   cam = S.cam || cam; fitNext = fitNext || !S.cam; if (S.cam) worker.postMessage({ type: 'cam', cam });
   sendSym(); resize(true);
   syncUI(); buildPads(); sendSynth(); audio.post({ type: 'os', os: audioOS() }); audio.post({ type: 'params', width: S.width, drive: S.drive }); audio.setMix(S.reverb, S.volume); audio.setRoom(S.room);

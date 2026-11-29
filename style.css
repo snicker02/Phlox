@@ -118,3 +118,7 @@ body.tabbed #hud #hint { display: none; }
 #view.framed { background: #020103; }
 #view.framed #gl { box-shadow: 0 0 0 1px rgba(255, 197, 106, .35), 0 0 30px rgba(0, 0, 0, .6); }
 button.reset.armed, #resetAll.armed { background: #5a1616; border-color: #ff6b6b; color: #ffd2d2; }
+
+/* Iris gradient buttons (View → Palette) */
+.iris-row { display: flex; gap: 6px; margin: 4px 0 8px; }
+.iris-row button { flex: 1; }
