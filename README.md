@@ -118,6 +118,7 @@ The test file covers:
 - every preset of every engine is finite, loudness-matched and below clipping; CPU per engine
 
 ## Changelog
+- **1.4.1** — Survives GPU context loss: the flame view rebuilds and re-renders when the browser restores the context (common on phones after switching apps).
 - **1.4.0**: **Iris…** and **🎲 Iris** under View → Palette pick a gradient from the shared [Iris](https://snicker02.github.io/Iris/) library (your saved gradients plus 6,000+ community gradients). The pick is kept in saved and exported state.
 - **1.3.0**: three new engines with 15 presets. **String**: a waveguide whose pluck shape is the flame's outline and whose stiffness comes from the transforms' rotations; pluck, pick, hammer, bow and e-bow. **Pulse**: a rhythm engine; the chaos game plays tuned drums on a shared step clock, with tempo, swing and five rhythm generators. **Scan**: reads the flame picture like a spectrogram. Fixed: the preset grid showed every engine's presets instead of only the current engine's.
 - **1.2.1**: Wander is fast again. It now runs on its own 30 Hz clock instead of the screen's frame rate, and trails fade by elapsed time, so the flame keeps moving at full speed even when rendering is slow. Faster display shader: empty background skips the smoothing and glow work, and glow tone-maps two averaged rings instead of 16 samples (about 2× the frame rate with default settings).
