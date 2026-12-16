@@ -6,7 +6,7 @@ import { AudioEngine } from './engine/audio.js';
 import { Recorder, pickMime, download, savePng, describeMime } from './engine/recorder.js';
 import { setupTabs } from './engine/tabs.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -141,6 +141,14 @@ const glCanvas = $('gl'), orbitCv = $('orbits'), uiCv = $('ui');
 const octx = orbitCv.getContext('2d'), uctx = uiCv.getContext('2d');
 let view;
 try { view = new FlameView(glCanvas); } catch (e) { $('status').textContent = 'WebGL unavailable: ' + e.message; throw e; }
+// GPU context loss (phones reclaim it when the tab is backgrounded): pause drawing, rebuild the view on restore
+// and ask the worker for a fresh frame (the last one was handed back to it).
+let glLost = false;
+glCanvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glLost = true; });
+glCanvas.addEventListener('webglcontextrestored', () => {
+  try { view = new FlameView(glCanvas); glLost = false; resize(true); }
+  catch (e) { $('status').textContent = 'Could not restore WebGL: ' + e.message; }
+});
 const audio = new AudioEngine(VERSION);
 const recCanvas = document.createElement('canvas'); // export composite: flame + orbits at the export size
 const rctx = recCanvas.getContext('2d');
@@ -907,7 +915,7 @@ setInterval(() => { if (S.wander > 0 && !patchDirty) pushPatch(performance.now()
 let frameN = 0;
 function frame(now) {
   if (patchDirty) { patchDirty = false; pushPatch(now, !measured); }
-  view.draw(drawOpts());
+  if (!glLost) view.draw(drawOpts());
   drawOrbits();
   drawUI();
   if (recorder.recording && recorder.active.kind !== 'wav') composite();
